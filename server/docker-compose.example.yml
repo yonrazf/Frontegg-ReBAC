@@ -1,0 +1,108 @@
+services:
+  spicedb-cockroachdb:
+    image: cockroachdb/cockroach:latest
+    ports:
+      - "26257:26257"
+    volumes:
+      - spicedb-cockroachdb-data:/cockroach/cockroach-data
+    command: ["start-single-node", "--insecure"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "/cockroach/cockroach",
+          "sql",
+          "--insecure",
+          "--execute",
+          "SELECT 1",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    environment:
+      - PGUSER=root
+      - PGPASSWORD=password
+      - PGDATABASE=spicedb
+
+  spicedb-create-db:
+    image: cockroachdb/cockroach:latest
+    command:
+      [
+        "sql",
+        "--insecure",
+        "--host=spicedb-cockroachdb:26257",
+        "--execute=CREATE DATABASE IF NOT EXISTS spicedb;",
+      ]
+    depends_on:
+      spicedb-cockroachdb:
+        condition: service_healthy
+    restart: "no"
+
+  spicedb-migrate:
+    image: authzed/spicedb:v1.42.1
+    command:
+      [
+        "datastore",
+        "migrate",
+        "head",
+        "--datastore-engine=cockroachdb",
+        "--datastore-conn-uri=postgres://root:password@spicedb-cockroachdb:26257/spicedb?sslmode=disable",
+      ]
+    depends_on:
+      spicedb-create-db:
+        condition: service_completed_successfully
+    restart: "no"
+
+  spicedb:
+    image: authzed/spicedb:v1.42.1
+    ports:
+      - "50051:50051"
+    volumes:
+      - spicedb-data:/data
+    command:
+      [
+        "serve",
+        "--datastore-engine=cockroachdb",
+        "--datastore-conn-uri=postgres://root:password@spicedb-cockroachdb:26257/spicedb?sslmode=disable",
+        "--log-level=info",
+      ]
+    environment:
+      - SPICEDB_GRPC_PRESHARED_KEY=spicedb
+    healthcheck:
+      test: ["CMD", "pgrep", "-f", "spicedb"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      spicedb-migrate:
+        condition: service_completed_successfully
+      spicedb-cockroachdb:
+        condition: service_healthy
+
+  spicedb-sync:
+    image: frontegg/e10s-engine-sync:latest
+    environment:
+      - FRONTEGG_CLIENT_ID=your_client_id
+      - FRONTEGG_CLIENT_SECRET=your_secret
+      - FRONTEGG_URL=https://api.frontegg.com
+      - SPICEDB_ADDRESS=spicedb:50051
+      - SPICEDB_GRPC_PRESHARED_KEY=spicedb
+    volumes:
+      - spicedb-sync-logs:/var/log/spicedb-sync
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "pgrep", "-f", "sync-loop.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      - spicedb
+      - spicedb-cockroachdb
+
+volumes:
+  spicedb-data:
+  spicedb-sync-logs:
+  spicedb-cockroachdb-data:
