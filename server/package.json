@@ -9,7 +9,8 @@
     "dev": "nodemon --watch src --ext ts --exec \"ts-node\" src/index.ts",
     "docker:up": "docker compose up -d",
     "docker:down": "docker compose down",
-    "docker:ps": "docker compose ps"
+    "docker:ps": "docker compose ps",
+    "setup": "curl -sf -X POST http://localhost:3000/api/setup/entities -H 'Content-Type: application/json' && echo ' ✓ Setup complete' || echo ' ✗ Setup failed (is the server running?)'"
   },
   "dependencies": {
     "@frontegg/e10s-client": "^3.0.0",

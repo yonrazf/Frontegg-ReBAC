@@ -1,4 +1,5 @@
 import { config } from "./config";
+import { cacheRelations, evictRelations } from "./relation-cache";
 import { EntityTypeKey, RelationKey } from "./types";
 
 type RelationAssignment = {
@@ -65,6 +66,7 @@ export async function assignRelations(
     const text = await res.text();
     throw new Error(`Assign relations failed (${res.status}): ${text}`);
   }
+  cacheRelations(assignments);
 }
 
 export async function unassignRelations(
@@ -78,6 +80,7 @@ export async function unassignRelations(
     const text = await res.text();
     throw new Error(`Unassign relations failed (${res.status}): ${text}`);
   }
+  evictRelations(assignments);
 }
 
 export function userWriterAssignment(

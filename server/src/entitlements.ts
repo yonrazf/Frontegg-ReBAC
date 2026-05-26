@@ -4,6 +4,7 @@ import {
   RequestContextType,
 } from "@frontegg/e10s-client";
 import { assertEngineConfig, config } from "./config";
+import { hasCachedPermission, listCachedTargetIds } from "./relation-cache";
 import { ActionKey, EntityTypeKey } from "./types";
 
 assertEngineConfig();
@@ -21,6 +22,9 @@ export async function canReadDocument(
   userId: string,
   documentId: string,
 ): Promise<boolean> {
+  if (hasCachedPermission(userId, EntityTypeKey.DOCUMENT, documentId, ActionKey.READ_DOCUMENT)) {
+    return true;
+  }
   const result = await e10sClient.isEntitledTo(userSubject(userId), {
     type: RequestContextType.Entity,
     entityType: EntityTypeKey.DOCUMENT,
@@ -34,6 +38,9 @@ export async function canWriteDocument(
   userId: string,
   documentId: string,
 ): Promise<boolean> {
+  if (hasCachedPermission(userId, EntityTypeKey.DOCUMENT, documentId, ActionKey.WRITE_DOCUMENT)) {
+    return true;
+  }
   const result = await e10sClient.isEntitledTo(userSubject(userId), {
     type: RequestContextType.Entity,
     entityType: EntityTypeKey.DOCUMENT,
@@ -56,9 +63,11 @@ export async function listReadableDocumentIdsByUserId(
   console.log("look up documnets available to user ", userId);
   console.log(response);
 
-  return response.targets
+  const engineIds = response.targets
     .filter((t) => t.permissionship !== "NO_PERMISSION")
     .map((t) => t.TargetEntityId);
+  const cachedIds = listCachedTargetIds(userId, EntityTypeKey.DOCUMENT, ActionKey.READ_DOCUMENT);
+  return [...new Set([...engineIds, ...cachedIds])];
 }
 
 export async function listReadableDocumentIdsByFolderId(
@@ -78,6 +87,9 @@ export async function canAccessFolder(
   userId: string,
   folderId: string,
 ): Promise<boolean> {
+  if (hasCachedPermission(userId, EntityTypeKey.FOLDER, folderId, ActionKey.READ_FOLDER)) {
+    return true;
+  }
   const result = await e10sClient.isEntitledTo(userSubject(userId), {
     type: RequestContextType.Entity,
     entityType: EntityTypeKey.FOLDER,
@@ -96,7 +108,9 @@ export async function listReadableFolderIds(userId: string): Promise<string[]> {
     limit: 100,
   });
 
-  return response.targets
+  const engineIds = response.targets
     .filter((t) => t.permissionship !== "NO_PERMISSION")
     .map((t) => t.TargetEntityId);
+  const cachedIds = listCachedTargetIds(userId, EntityTypeKey.FOLDER, ActionKey.READ_FOLDER);
+  return [...new Set([...engineIds, ...cachedIds])];
 }
