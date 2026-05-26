@@ -20,35 +20,78 @@ async function checkedEntitlementsFetch(
 
 const ENTITY_TYPES = [
   { key: EntityTypeKey.USER, description: "Application user" },
-  { key: EntityTypeKey.FOLDER, description: "A folder that can contain documents" },
+  {
+    key: EntityTypeKey.FOLDER,
+    description: "A folder that can contain documents",
+  },
   { key: EntityTypeKey.DOCUMENT, description: "A document within a folder" },
 ] as const;
 
-const RELATIONS: { entityType: EntityTypeKey; relations: { key: RelationKey; subjectEntityKeys: EntityTypeKey[] }[] }[] = [
+const RELATIONS: {
+  entityType: EntityTypeKey;
+  relations: { key: RelationKey; subjectEntityKeys: EntityTypeKey[] }[];
+}[] = [
   {
     entityType: EntityTypeKey.FOLDER,
-    relations: [{ key: RelationKey.READER, subjectEntityKeys: [EntityTypeKey.USER] }],
+    relations: [
+      { key: RelationKey.READER, subjectEntityKeys: [EntityTypeKey.USER] },
+      { key: RelationKey.WRITER, subjectEntityKeys: [EntityTypeKey.USER] },
+    ],
+  },
+  {
+    entityType: EntityTypeKey.FOLDER,
+    relations: [
+      { key: RelationKey.PARENT, subjectEntityKeys: [EntityTypeKey.FOLDER] },
+    ],
   },
   {
     entityType: EntityTypeKey.DOCUMENT,
     relations: [
       { key: RelationKey.READER, subjectEntityKeys: [EntityTypeKey.USER] },
+      { key: RelationKey.WRITER, subjectEntityKeys: [EntityTypeKey.USER] },
     ],
   },
   {
     entityType: EntityTypeKey.DOCUMENT,
     relations: [
       { key: RelationKey.PARENT, subjectEntityKeys: [EntityTypeKey.FOLDER] },
+      {
+        key: RelationKey.WRITE_PARENT,
+        subjectEntityKeys: [EntityTypeKey.FOLDER],
+      },
     ],
   },
 ];
 
-type ActionRelation = string | { fromRelation: RelationKey; toAction: ActionKey };
+type ActionRelation =
+  | string
+  | { fromRelation: RelationKey; toAction: ActionKey };
 
-const ACTIONS: { entityType: EntityTypeKey; actions: { key: ActionKey; relationKeys: ActionRelation[] }[] }[] = [
+const ACTIONS: {
+  entityType: EntityTypeKey;
+  actions: { key: ActionKey; relationKeys: ActionRelation[] }[];
+}[] = [
   {
     entityType: EntityTypeKey.FOLDER,
-    actions: [{ key: ActionKey.READ_FOLDER, relationKeys: [RelationKey.READER] }],
+    actions: [
+      {
+        key: ActionKey.READ_FOLDER,
+        relationKeys: [
+          RelationKey.READER,
+          { fromRelation: RelationKey.PARENT, toAction: ActionKey.READ_FOLDER },
+        ],
+      },
+      {
+        key: ActionKey.WRITE_FOLDER,
+        relationKeys: [
+          RelationKey.WRITER,
+          {
+            fromRelation: RelationKey.PARENT,
+            toAction: ActionKey.WRITE_FOLDER,
+          },
+        ],
+      },
+    ],
   },
   {
     entityType: EntityTypeKey.DOCUMENT,
@@ -57,7 +100,20 @@ const ACTIONS: { entityType: EntityTypeKey; actions: { key: ActionKey; relationK
         key: ActionKey.READ_DOCUMENT,
         relationKeys: [
           RelationKey.READER,
-          { fromRelation: RelationKey.PARENT, toAction: ActionKey.READ_FOLDER },
+          {
+            fromRelation: RelationKey.PARENT,
+            toAction: ActionKey.READ_FOLDER,
+          },
+        ],
+      },
+      {
+        key: ActionKey.WRITE_DOCUMENT,
+        relationKeys: [
+          RelationKey.WRITER,
+          {
+            fromRelation: RelationKey.WRITE_PARENT,
+            toAction: ActionKey.WRITE_FOLDER,
+          },
         ],
       },
     ],
@@ -65,16 +121,28 @@ const ACTIONS: { entityType: EntityTypeKey; actions: { key: ActionKey; relationK
 ];
 
 router.post("/setup/entities", async (_req, res) => {
-  const results: { step: string; status: string; data?: unknown; error?: string }[] = [];
+  const results: {
+    step: string;
+    status: string;
+    data?: unknown;
+    error?: string;
+  }[] = [];
 
   try {
     for (const entityType of ENTITY_TYPES) {
       try {
-        const data = await checkedEntitlementsFetch("/resources/entity-types/v1", {
-          method: "POST",
-          body: JSON.stringify(entityType),
+        const data = await checkedEntitlementsFetch(
+          "/resources/entity-types/v1",
+          {
+            method: "POST",
+            body: JSON.stringify(entityType),
+          },
+        );
+        results.push({
+          step: `entity-type:${entityType.key}`,
+          status: "created",
+          data,
         });
-        results.push({ step: `entity-type:${entityType.key}`, status: "created", data });
       } catch (err) {
         results.push({
           step: `entity-type:${entityType.key}`,
@@ -91,7 +159,11 @@ router.post("/setup/entities", async (_req, res) => {
           `/resources/entity-types/v1/${entityType}/relations`,
           { method: "POST", body: JSON.stringify({ relations }) },
         );
-        results.push({ step: `relation:${entityType}/${label}`, status: "created", data });
+        results.push({
+          step: `relation:${entityType}/${label}`,
+          status: "created",
+          data,
+        });
       } catch (err) {
         results.push({
           step: `relation:${entityType}/${label}`,
@@ -101,20 +173,64 @@ router.post("/setup/entities", async (_req, res) => {
       }
     }
 
+    // Step 1: Create all actions with only direct (string) relation keys.
+    // Arrow relations are stripped so self-referential actions don't fail
+    // validation (the target action doesn't exist yet at creation time).
     for (const { entityType, actions } of ACTIONS) {
-      const label = actions.map((a) => a.key).join(",");
+      const baseActions = actions.map((a) => ({
+        key: a.key,
+        relationKeys: a.relationKeys.filter(
+          (r): r is string => typeof r === "string",
+        ),
+      }));
+      const label = baseActions.map((a) => a.key).join(",");
       try {
         const data = await checkedEntitlementsFetch(
           `/resources/entity-types/v1/${entityType}/actions`,
-          { method: "POST", body: JSON.stringify({ actions }) },
+          { method: "POST", body: JSON.stringify({ actions: baseActions }) },
         );
-        results.push({ step: `action:${entityType}/${label}`, status: "created", data });
+        results.push({
+          step: `action:${entityType}/${label}`,
+          status: "created",
+          data,
+        });
       } catch (err) {
         results.push({
           step: `action:${entityType}/${label}`,
           status: "error",
           error: err instanceof Error ? err.message : String(err),
         });
+      }
+    }
+
+    // Step 2: PATCH any action that has arrow relation keys to add them now
+    // that all actions exist across all entity types.
+    for (const { entityType, actions } of ACTIONS) {
+      for (const action of actions) {
+        const hasArrows = action.relationKeys.some(
+          (r) => typeof r !== "string",
+        );
+        if (!hasArrows) continue;
+        try {
+          const data = await checkedEntitlementsFetch(
+            `/resources/entity-types/v1/${entityType}/actions/${action.key}`,
+            {
+              method: "PATCH",
+              body: JSON.stringify({ relationKeys: action.relationKeys }),
+            },
+          );
+          results.push({
+            step: `action-patch:${entityType}/${action.key}`,
+            status: "updated",
+            data,
+          });
+        } catch (err) {
+          results.push({
+            step: `action-patch:${entityType}/${action.key}`,
+            status: "error",
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
       }
     }
 

@@ -134,3 +134,16 @@ export function folderDocumentAssignment(
     targetKey: documentId,
   };
 }
+
+export function folderParentAssignment(
+  parentFolderId: string,
+  childFolderId: string,
+): RelationAssignment {
+  return {
+    subjectEntityTypeKey: EntityTypeKey.FOLDER,
+    subjectKey: parentFolderId,
+    relationKey: RelationKey.PARENT,
+    targetEntityTypeKey: EntityTypeKey.FOLDER,
+    targetKey: childFolderId,
+  };
+}

@@ -3,6 +3,8 @@ import {
   useAuth,
   useAuthUserOrNull,
   useLoginWithRedirect,
+  useTeamActions,
+  useTeamState,
 } from "@frontegg/react";
 import {
   createDocument,
@@ -42,6 +44,64 @@ function App() {
   return <DocsWorkspace userId={user.id} userName={user.name ?? user.email} />;
 }
 
+function UserPicker({
+  users,
+  value,
+  onChange,
+  loading,
+}: {
+  users: { id: string; name?: string; email: string }[];
+  value: string;
+  onChange: (userId: string) => void;
+  loading?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const selected = users.find((u) => u.id === value);
+
+  return (
+    <div className="user-picker">
+      <button
+        type="button"
+        className="user-picker-trigger"
+        onClick={() => setOpen((o) => !o)}
+      >
+        {loading ? (
+          "Loading users…"
+        ) : selected ? (
+          <>
+            <span className="user-picker-name">{selected.name || "Unnamed"}</span>
+            <span className="user-picker-email">{selected.email}</span>
+          </>
+        ) : (
+          "Select a user…"
+        )}
+      </button>
+      {open && (
+        <ul className="user-picker-dropdown">
+          {users.map((u) => (
+            <li key={u.id}>
+              <button
+                type="button"
+                className={`user-picker-option${u.id === value ? " selected" : ""}`}
+                onClick={() => {
+                  onChange(u.id);
+                  setOpen(false);
+                }}
+              >
+                <span className="user-picker-name">{u.name || "Unnamed"}</span>
+                <span className="user-picker-email">{u.email}</span>
+              </button>
+            </li>
+          ))}
+          {!users.length && (
+            <li className="user-picker-empty">No users found</li>
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function DocsWorkspace({
   userId,
   userName,
@@ -67,6 +127,16 @@ function DocsWorkspace({
   const [editingFolderTitle, setEditingFolderTitle] = useState("");
   const [shareFolderId, setShareFolderId] = useState<string | null>(null);
   const [shareFolderUserId, setShareFolderUserId] = useState("");
+
+  const { loadUsers } = useTeamActions();
+  const {
+    loaders: { USERS: isLoadingUsers },
+    users,
+  } = useTeamState();
+
+  useEffect(() => {
+    loadUsers({ pageOffset: 0 });
+  }, [loadUsers]);
 
   const refreshList = useCallback(async () => {
     setError(null);
@@ -297,12 +367,15 @@ function DocsWorkspace({
                       )}
                       {shareFolderId === folder.id && (
                         <div className="folder-share-row">
-                          <input
+                          <UserPicker
+                            users={(users ?? []).map((u) => ({
+                              id: u.id,
+                              name: u.name,
+                              email: u.email,
+                            }))}
                             value={shareFolderUserId}
-                            onChange={(e) =>
-                              setShareFolderUserId(e.target.value)
-                            }
-                            placeholder="User ID (UUID)"
+                            onChange={setShareFolderUserId}
+                            loading={!!isLoadingUsers}
                           />
                           <button type="button" onClick={handleShareFolder}>
                             Share
@@ -413,14 +486,19 @@ function DocsWorkspace({
                 <section className="share-panel">
                   <h2>Share (ReBAC assignment)</h2>
                   <p className="muted">
-                    Grant another user&apos;s Frontegg ID <code>viewer</code> or{" "}
+                    Grant a team member <code>viewer</code> or{" "}
                     <code>editor</code> on this document via the Management API.
                   </p>
                   <div className="share-row">
-                    <input
+                    <UserPicker
+                      users={(users ?? []).map((u) => ({
+                        id: u.id,
+                        name: u.name,
+                        email: u.email,
+                      }))}
                       value={shareUserId}
-                      onChange={(e) => setShareUserId(e.target.value)}
-                      placeholder="User ID (UUID)"
+                      onChange={setShareUserId}
+                      loading={!!isLoadingUsers}
                     />
                     <select
                       value={shareRole}

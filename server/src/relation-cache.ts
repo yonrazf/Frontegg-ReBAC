@@ -78,6 +78,7 @@ const ACTION_RELATIONS: Record<ActionKey, RelationKey[]> = {
   [ActionKey.READ_DOCUMENT]: [RelationKey.READER, RelationKey.WRITER],
   [ActionKey.WRITE_DOCUMENT]: [RelationKey.WRITER],
   [ActionKey.READ_FOLDER]: [RelationKey.READER],
+  [ActionKey.WRITE_FOLDER]: [RelationKey.WRITER],
 };
 
 export function hasCachedPermission(
