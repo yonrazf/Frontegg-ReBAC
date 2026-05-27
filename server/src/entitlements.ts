@@ -99,6 +99,22 @@ export async function canAccessFolder(
   return Boolean(result.result);
 }
 
+export async function canWriteFolder(
+  userId: string,
+  folderId: string,
+): Promise<boolean> {
+  if (hasCachedPermission(userId, EntityTypeKey.FOLDER, folderId, ActionKey.WRITE_FOLDER)) {
+    return true;
+  }
+  const result = await e10sClient.isEntitledTo(userSubject(userId), {
+    type: RequestContextType.Entity,
+    entityType: EntityTypeKey.FOLDER,
+    key: folderId,
+    action: ActionKey.WRITE_FOLDER,
+  });
+  return Boolean(result.result);
+}
+
 export async function listReadableFolderIds(userId: string): Promise<string[]> {
   const response = await e10sClient.lookupTargetEntities({
     entityType: EntityTypeKey.USER,

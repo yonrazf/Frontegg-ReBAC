@@ -84,15 +84,19 @@ export async function shareDocument(
   });
 }
 
+export type FolderPermissions = {
+  read_folder: boolean;
+  write_folder: boolean;
+};
+
 export type Folder = {
   id: string;
   title: string;
   parentFolderId?: string;
   ownerId: string;
   updatedAt: string;
+  permissions?: FolderPermissions;
 };
-
-export type FolderPermissions = { read_folder: boolean };
 
 export async function listFolders(): Promise<Folder[]> {
   const data = await apiFetch<{ folders: Folder[] }>("/api/folders");
@@ -106,13 +110,16 @@ export async function getFolder(id: string): Promise<{
   return apiFetch(`/api/folders/${id}`);
 }
 
-export async function createFolder(title: string): Promise<{
+export async function createFolder(
+  title: string,
+  parentFolderId?: string,
+): Promise<{
   folder: Folder;
   permissions: FolderPermissions;
 }> {
   return apiFetch("/api/folders", {
     method: "POST",
-    body: JSON.stringify({ title }),
+    body: JSON.stringify({ title, parentFolderId }),
   });
 }
 
@@ -126,9 +133,13 @@ export async function renameFolder(
   });
 }
 
-export async function shareFolder(id: string, userId: string): Promise<void> {
+export async function shareFolder(
+  id: string,
+  userId: string,
+  role: "reader" | "writer" = "reader",
+): Promise<void> {
   await apiFetch(`/api/folders/${id}/share`, {
     method: "POST",
-    body: JSON.stringify({ userId }),
+    body: JSON.stringify({ userId, role }),
   });
 }

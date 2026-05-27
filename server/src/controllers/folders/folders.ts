@@ -1,6 +1,10 @@
 import { Router } from "express";
 import { requireAuth } from "../../auth";
-import { canAccessFolder, listReadableFolderIds } from "../../entitlements";
+import {
+  canAccessFolder,
+  canWriteFolder,
+  listReadableFolderIds,
+} from "../../entitlements";
 import { getDocument } from "../../documents";
 import {
   createFolder,
@@ -9,16 +13,35 @@ import {
   listAllFolders,
   updateFolder,
 } from "../../folders";
-import { assignRelations, folderReaderAssignment } from "../../frontegg-api";
+import {
+  assignRelations,
+  folderParentAssignment,
+  folderReaderAssignment,
+  folderWriterAssignment,
+} from "../../frontegg-api";
 
 const router = Router();
+
+async function folderPermissions(userId: string, folderId: string) {
+  const [read_folder, write_folder] = await Promise.all([
+    canAccessFolder(userId, folderId),
+    canWriteFolder(userId, folderId),
+  ]);
+  return { read_folder, write_folder };
+}
 
 router.get("/folders", requireAuth, async (req, res) => {
   try {
     const userId = req.user!.userId;
     const readableIds = new Set(await listReadableFolderIds(userId));
     const folders = listAllFolders().filter((f) => readableIds.has(f.id));
-    res.json({ folders });
+    const withPermissions = await Promise.all(
+      folders.map(async (folder) => ({
+        ...folder,
+        permissions: await folderPermissions(userId, folder.id),
+      })),
+    );
+    res.json({ folders: withPermissions });
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to list folders" });
@@ -34,8 +57,8 @@ router.get("/folders/:id", requireAuth, async (req, res) => {
       res.status(404).json({ message: "Folder not found" });
       return;
     }
-    const canRead = await canAccessFolder(userId, id);
-    if (!canRead) {
+    const permissions = await folderPermissions(userId, id);
+    if (!permissions.read_folder) {
       res.status(403).json({ message: "Access denied" });
       return;
     }
@@ -43,7 +66,7 @@ router.get("/folders/:id", requireAuth, async (req, res) => {
     const documents = await Promise.all(
       folderDocumentIds.map(async (documentId) => getDocument(documentId)),
     );
-    res.json({ folder, documents, permissions: { read: canRead } });
+    res.json({ folder, documents, permissions });
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to load folder" });
@@ -57,11 +80,40 @@ router.post("/folders", requireAuth, async (req, res) => {
       typeof req.body?.title === "string" && req.body.title.trim()
         ? req.body.title.trim()
         : "Untitled folder";
+    const parentFolderId =
+      typeof req.body?.parentFolderId === "string" &&
+      req.body.parentFolderId.trim()
+        ? req.body.parentFolderId.trim()
+        : undefined;
 
-    const folder = createFolder(userId, title);
-    await assignRelations([folderReaderAssignment(userId, folder.id)]);
+    if (parentFolderId) {
+      const parent = getFolder(parentFolderId);
+      if (!parent) {
+        res.status(404).json({ message: "Parent folder not found" });
+        return;
+      }
+      if (!(await canWriteFolder(userId, parentFolderId))) {
+        res.status(403).json({
+          message: "You need write access on the parent folder to create a subfolder",
+        });
+        return;
+      }
+    }
 
-    res.status(201).json({ folder, permissions: { read_folder: true } });
+    const folder = createFolder(userId, title, parentFolderId);
+    const relations = [
+      folderReaderAssignment(userId, folder.id),
+      folderWriterAssignment(userId, folder.id),
+    ];
+    if (parentFolderId) {
+      relations.push(folderParentAssignment(parentFolderId, folder.id));
+    }
+    await assignRelations(relations);
+
+    res.status(201).json({
+      folder,
+      permissions: { read_folder: true, write_folder: true },
+    });
   } catch (err) {
     console.error(err);
     res.status(500).json({
@@ -75,8 +127,8 @@ router.put("/folders/:id", requireAuth, async (req, res) => {
     const userId = req.user!.userId;
     const { id } = req.params;
 
-    if (!(await canAccessFolder(userId, id))) {
-      res.status(403).json({ message: "Access denied" });
+    if (!(await canWriteFolder(userId, id))) {
+      res.status(403).json({ message: "You cannot edit this folder" });
       return;
     }
 
@@ -89,7 +141,8 @@ router.put("/folders/:id", requireAuth, async (req, res) => {
       return;
     }
 
-    res.json({ folder, permissions: { read_folder: true } });
+    const permissions = await folderPermissions(userId, id);
+    res.json({ folder, permissions });
   } catch (err) {
     console.error(err);
     res.status(500).json({
@@ -104,14 +157,15 @@ router.post("/folders/:id/share", requireAuth, async (req, res) => {
     const { id } = req.params;
     const subjectKey =
       typeof req.body?.userId === "string" ? req.body.userId.trim() : "";
+    const role = req.body?.role === "writer" ? "writer" : "reader";
 
     if (!subjectKey) {
       res.status(400).json({ message: "userId is required" });
       return;
     }
 
-    if (!(await canAccessFolder(userId, id))) {
-      res.status(403).json({ message: "Access denied" });
+    if (!(await canWriteFolder(userId, id))) {
+      res.status(403).json({ message: "Only writers can share this folder" });
       return;
     }
 
@@ -120,7 +174,10 @@ router.post("/folders/:id/share", requireAuth, async (req, res) => {
       return;
     }
 
-    const assignment = folderReaderAssignment(subjectKey, id);
+    const assignment =
+      role === "writer"
+        ? folderWriterAssignment(subjectKey, id)
+        : folderReaderAssignment(subjectKey, id);
     await assignRelations([assignment]);
     res.status(201).json({ ok: true, assignment });
   } catch (err) {

@@ -1,6 +1,6 @@
-# Entitlements-2
+# Server
 
-Express server with TypeScript and Frontegg ReBAC (SpiceDB).
+Express API with TypeScript and Frontegg ReBAC (SpiceDB). See the [root README](../README.md) for how the app and authorization model fit together.
 
 ## Setup
 
@@ -16,7 +16,7 @@ Express server with TypeScript and Frontegg ReBAC (SpiceDB).
    docker compose up -d
    docker compose ps
   ```
-   SpiceDB gRPC is available at `localhost:50051`. The sync job pulls schema and relations from Frontegg about every 60 seconds.
+   SpiceDB gRPC is available at `localhost:50051`. The `spicedb-sync` service pulls schema and relations from Frontegg about every 60 seconds.
 3. Run the API:
   ```bash
    npm run dev
@@ -29,6 +29,7 @@ Express server with TypeScript and Frontegg ReBAC (SpiceDB).
   ```bash
    curl -X POST http://localhost:3000/api/setup/entities -H 'Content-Type: application/json'
   ```
+
 
 ## SDK
 
@@ -47,8 +48,7 @@ The entitlements engine (SpiceDB) syncs from Frontegg roughly once per minute. T
 
 To bridge this gap, `relation-cache.ts` keeps an in-memory cache of recent `assignRelations` calls with a 60-second TTL. Permission checks in `entitlements.ts` consult the cache first — if a matching relation exists locally, access is granted immediately without waiting for the engine to catch up. Entries auto-expire once the sync window has passed, and `unassignRelations` evicts entries immediately to avoid stale grants.
 
-__Current gap: The cache doesn't account for hierarchal entitlements, so a shared folder will not propagate document assignments until the relations are synced__
-
+__Current gap: The cache does not account for hierarchical entitlements, so sharing a folder may not immediately grant read on documents inside it until the engine syncs (direct document shares are cached).__
 
 ## API
 
@@ -56,4 +56,8 @@ __Current gap: The cache doesn't account for hierarchal entitlements, so a share
 - `POST /api/setup/entities` - quick setup, creating all necessary entities, relations and actions in Frontegg.
 - Document routes under `/api/documents` (require auth)
 - Folder routes under `/api/folders` (require auth)
+
+## App
+
+From `../app`: `npm install`, configure Frontegg in `src/main.tsx`, then `npm run dev`. The UI calls this API with the signed-in user's access token.
 

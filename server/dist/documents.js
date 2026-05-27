@@ -10,15 +10,19 @@ function getDocument(id) {
     return documents.get(id);
 }
 function listAllDocuments() {
+    console.log("list all documents");
+    console.log(documents);
     return [...documents.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
-function createDocument(ownerId, title) {
+function createDocument(ownerId, title, folderId) {
     const id = `doc_${(0, crypto_1.randomUUID)().slice(0, 8)}`;
+    console.log("create document", id, title, folderId);
     const doc = {
         id,
         title,
         content: "",
         ownerId,
+        folderId,
         updatedAt: new Date().toISOString(),
     };
     documents.set(id, doc);

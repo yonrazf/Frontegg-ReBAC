@@ -77,7 +77,7 @@ export function evictRelations(
 const ACTION_RELATIONS: Record<ActionKey, RelationKey[]> = {
   [ActionKey.READ_DOCUMENT]: [RelationKey.READER, RelationKey.WRITER],
   [ActionKey.WRITE_DOCUMENT]: [RelationKey.WRITER],
-  [ActionKey.READ_FOLDER]: [RelationKey.READER],
+  [ActionKey.READ_FOLDER]: [RelationKey.READER, RelationKey.WRITER],
   [ActionKey.WRITE_FOLDER]: [RelationKey.WRITER],
 };
 

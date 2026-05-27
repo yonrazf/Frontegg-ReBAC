@@ -9,6 +9,7 @@ import {
 import {
   canReadDocument,
   canWriteDocument,
+  canWriteFolder,
   listReadableDocumentIdsByUserId,
 } from "../../entitlements";
 import {
@@ -80,9 +81,17 @@ router.post("/documents", requireAuth, async (req, res) => {
         ? req.body.folderId.trim()
         : undefined;
 
-    if (folderId && !getFolder(folderId)) {
-      res.status(404).json({ message: "Folder not found" });
-      return;
+    if (folderId) {
+      if (!getFolder(folderId)) {
+        res.status(404).json({ message: "Folder not found" });
+        return;
+      }
+      if (!(await canWriteFolder(userId, folderId))) {
+        res.status(403).json({
+          message: "You need write access on the folder to add a document",
+        });
+        return;
+      }
     }
 
     const doc = createDocument(userId, title, folderId);

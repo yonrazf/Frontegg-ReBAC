@@ -122,6 +122,19 @@ export function folderReaderAssignment(
   };
 }
 
+export function folderWriterAssignment(
+  userId: string,
+  folderId: string,
+): RelationAssignment {
+  return {
+    subjectEntityTypeKey: EntityTypeKey.USER,
+    subjectKey: userId,
+    relationKey: RelationKey.WRITER,
+    targetEntityTypeKey: EntityTypeKey.FOLDER,
+    targetKey: folderId,
+  };
+}
+
 export function folderDocumentAssignment(
   folderId: string,
   documentId: string,

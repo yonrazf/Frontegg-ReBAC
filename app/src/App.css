@@ -46,6 +46,11 @@
   min-height: 0;
 }
 
+.docs-layout > aside,
+.docs-layout > main {
+  min-height: 0;
+}
+
 .docs-sidebar {
   border-right: 1px solid var(--border, #e5e4e7);
   padding: 1rem;
@@ -111,6 +116,23 @@
   flex-direction: column;
   gap: 0.75rem;
   min-width: 0;
+  overflow: hidden;
+}
+
+.document-editor {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 0.75rem;
+}
+
+.editor-footer {
+  flex-shrink: 0;
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
 }
 
 .title-input {
@@ -125,7 +147,7 @@
 
 .content-input {
   flex: 1;
-  min-height: 280px;
+  min-height: 0;
   border: 1px solid var(--border, #e5e4e7);
   border-radius: 8px;
   padding: 0.75rem;
@@ -161,12 +183,30 @@
   margin-top: 0.5rem;
 }
 
+.share-row .user-picker {
+  flex: 1;
+  min-width: 160px;
+}
+
 .share-row input,
-.share-row select {
+.share-row select,
+.share-row > button {
   padding: 0.4rem 0.5rem;
   border: 1px solid var(--border, #e5e4e7);
   border-radius: 6px;
   font-size: 0.9rem;
+}
+
+.share-row > button {
+  background: var(--accent, #ff863b);
+  color: #fff;
+  border-color: var(--accent, #ff863b);
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.share-row > button:hover {
+  filter: brightness(0.95);
 }
 
 .muted {
@@ -237,6 +277,8 @@
 }
 
 .folder-icon {
+  display: inline-flex;
+  align-items: center;
   font-size: 0.9rem;
   flex-shrink: 0;
 }
@@ -251,6 +293,9 @@
 }
 
 .icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: none;
   border: none;
   cursor: pointer;
@@ -259,6 +304,7 @@
   border-radius: 4px;
   opacity: 0;
   transition: opacity 0.15s;
+  color: inherit;
 }
 
 .folder-row:hover .icon-btn {
@@ -311,6 +357,16 @@
   border-color: var(--accent, #ff863b);
 }
 
+.folder-badge {
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin-left: auto;
+  padding: 0.1rem 0.35rem;
+  border-radius: 3px;
+  background: var(--border, #e5e4e7);
+}
+
 .folder-section {
   margin-bottom: 0.25rem;
 }
@@ -325,6 +381,7 @@
 /* User picker dropdown */
 .user-picker {
   position: relative;
+  z-index: 30;
 }
 
 .user-picker-trigger {
