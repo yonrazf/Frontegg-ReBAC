@@ -2,19 +2,19 @@
 
 This repo showcases Frontegg's ReBAC (relationship-based access control) using the entitlements SDK. The project has two parts:
 
-- __app__:
-    - A small docs-style UI to try ReBAC in practice.
-    - Users can create folders and documents, edit documents, and share access with other users (read or write on documents; read on folders).
-    - Uses `@frontegg/react` for sign-in. Sharing picks users from your Frontegg account.
-- __server__:
-    - The backend that wires ReBAC into the API. It includes:
-        - __Entitlements SDK__ (`@frontegg/e10s-client`): Asks the local engine whether a user may perform an action on a resource.
-        - __ReBAC engine__ (SpiceDB + sync): Stores authorization data and answers permission checks. A sync job keeps it aligned with Frontegg (see [server/README.md](server/README.md)).
-        - __Express API__: Creates resources, assigns relations in Frontegg, and only returns data the current user is allowed to see. Auth is a Bearer JWT from the app (decoded in `server/src/auth.ts`).
+- **app**:
+  - A small docs-style UI to try ReBAC in practice.
+  - Users can create folders and documents, edit documents, and share access with other users (read or write on documents; read on folders).
+  - Uses `@frontegg/react` for sign-in. Sharing picks users from your Frontegg account.
+- **server**:
+  - The backend that wires ReBAC into the API. It includes:
+    - **Entitlements SDK** (`@frontegg/e10s-client`): Asks the local engine whether a user may perform an action on a resource.
+    - **ReBAC engine** (SpiceDB + sync): Stores authorization data and answers permission checks. A sync job keeps it aligned with Frontegg (see [server/README.md](server/README.md)).
+    - **Express API**: Creates resources, assigns relations in Frontegg, and only returns data the current user is allowed to see. Auth is a Bearer JWT from the app (decoded in `server/src/auth.ts`).
 
 ## Getting started
 
-Backend setup (Docker, env, schema bootstrap) lives in [server/README.md](server/README.md). In short: configure `server/.env`, run `docker compose up -d` in `server/`, start the API with `npm run dev`, then `npm run setup`. Run the app from `app/` with `npm install` and `npm run dev` (configure your Frontegg app URL in `app/src/main.tsx`).
+Backend setup (Docker, env, schema bootstrap) lives in [server/README.md](server/README.md). In short: configure `server/.env`, run `docker compose up -d` in `server/`, start the API with `npm run dev`, then `npm run setup`. Run the app from `app/` with `npm install` and `npm run dev` (configure your Frontegg credentials in `app/src/main.tsx` under contextOptions, see [app/README.md](app/README.md) for more info).
 
 ## What the sample app actually does
 
@@ -26,11 +26,11 @@ This is a demo. It is useful for learning the model:
 
 ## ReBAC implementation
 
-The app is organized around __entities__ (kinds of things), __relations__ (links between them, e.g. "Alice is a reader of this folder"), and __actions__ (what someone is allowed to do, e.g. `read_doc`). Permissions are checked for a __user__ on a __folder__ or __document__—the user is not the resource being protected; folders and documents are.
+The app is organized around **entities** (kinds of things), **relations** (links between them, e.g. "Alice is a reader of this folder"), and **actions** (what someone is allowed to do, e.g. `read_doc`). Permissions are checked for a **user** on a **folder** or **document**—the user is not the resource being protected; folders and documents are.
 
 ### User
 
-A user is the subject of a permission check. They gain access through __relations__ on a folder or document (for example `reader` or `writer`), or through __hierarchy__ when a rule says "inherit from the parent folder."
+A user is the subject of a permission check. They gain access through **relations** on a folder or document (for example `reader` or `writer`), or through **hierarchy** when a rule says "inherit from the parent folder."
 
 ### Folder
 
@@ -64,8 +64,8 @@ For each action on a folder:
 
 1. `key` is the permission being granted (e.g. `read_folder`).
 2. `relationKeys` lists what grants that permission:
-    - A plain entry such as `reader` means: users assigned as readers on this folder get `read_folder`.
-    - An object `{ fromRelation, toAction }` is inheritance: if this folder has a `parent` link to another folder, anyone who has `read_folder` on that parent folder also gets `read_folder` here.
+   - A plain entry such as `reader` means: users assigned as readers on this folder get `read_folder`.
+   - An object `{ fromRelation, toAction }` is inheritance: if this folder has a `parent` link to another folder, anyone who has `read_folder` on that parent folder also gets `read_folder` here.
 
 Write on folders works the same pattern with `writer` and `write_folder`.
 
