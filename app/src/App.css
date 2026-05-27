@@ -135,6 +135,57 @@
   gap: 0;
 }
 
+.document-editor-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.document-editor-header .title-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.document-share-anchor {
+  position: relative;
+  flex-shrink: 0;
+  margin-top: 0.15rem;
+}
+
+.document-share-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0.35rem;
+  border-radius: 6px;
+  color: var(--text, #666);
+}
+
+.document-share-btn:hover,
+.document-share-btn[aria-expanded="true"] {
+  background: var(--border, #e5e4e7);
+  color: inherit;
+}
+
+.document-share-popover {
+  z-index: 50;
+  width: min(360px, calc(100vw - 1rem));
+  padding: 0.75rem;
+  background: var(--bg, #fff);
+  border: 1px solid var(--border, #e5e4e7);
+  border-radius: 8px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12);
+}
+
+.document-share-popover h2 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+
 .title-input {
   font-size: 1.5rem;
   font-weight: 600;
@@ -165,22 +216,20 @@
   gap: 1rem;
 }
 
-.share-panel {
-  margin-top: 1rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--border, #e5e4e7);
-}
-
-.share-panel h2 {
-  margin: 0 0 0.25rem;
-  font-size: 1rem;
-}
-
 .share-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 0.5rem;
   margin-top: 0.5rem;
+}
+
+.document-share-popover .share-row {
+  flex-direction: column;
+}
+
+.document-share-popover .share-row select,
+.document-share-popover .share-row > button {
+  width: 100%;
 }
 
 .share-row .user-picker {
