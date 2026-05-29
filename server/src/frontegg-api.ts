@@ -2,13 +2,19 @@ import { config } from "./config";
 import { cacheRelations, evictRelations } from "./relation-cache";
 import { EntityTypeKey, RelationKey } from "./types";
 
-type RelationAssignment = {
+export type RelationAssignment = {
   subjectEntityTypeKey: EntityTypeKey;
   subjectKey: string;
   relationKey: RelationKey;
   targetEntityTypeKey: EntityTypeKey;
   targetKey: string;
+  activeFrom?: string;
+  activeUntil?: string;
 };
+
+function assignmentKey(a: RelationAssignment): string {
+  return `${a.subjectEntityTypeKey}:${a.subjectKey}:${a.relationKey}:${a.targetEntityTypeKey}:${a.targetKey}`;
+}
 
 let cachedVendorToken: { token: string; expiresAt: number } | null = null;
 
@@ -132,13 +138,54 @@ function isBenignUnassignError(status: number, body: string): boolean {
   );
 }
 
-function isBenignAssignError(status: number, body: string): boolean {
-  const lower = body.toLowerCase();
+function isFolderParentAssignment(a: RelationAssignment): boolean {
   return (
+    a.subjectEntityTypeKey === EntityTypeKey.FOLDER &&
+    a.targetEntityTypeKey === EntityTypeKey.DOCUMENT &&
+    a.relationKey === RelationKey.PARENT
+  );
+}
+
+/** Frontegg often returns ER-00001 when MySQL hits uq_vendor_subject_relation_target. */
+function isMaskedDuplicateOnFolderParent(
+  status: number,
+  body: string,
+  assignments: RelationAssignment[],
+): boolean {
+  if (assignments.length !== 1 || !isFolderParentAssignment(assignments[0])) {
+    return false;
+  }
+  const lower = body.toLowerCase();
+  return lower.includes("er-00001") || status === 409;
+}
+
+function isBenignAssignError(
+  status: number,
+  body: string,
+  assignments: RelationAssignment[],
+): boolean {
+  const lower = body.toLowerCase();
+  if (
     lower.includes("already exist") ||
     lower.includes("already assigned") ||
-    lower.includes("duplicate")
-  );
+    lower.includes("duplicate entry") ||
+    lower.includes("uq_vendor_subject_relation_target") ||
+    lower.includes("relation_assignments.uq_")
+  ) {
+    return true;
+  }
+  try {
+    const flat = JSON.stringify(JSON.parse(body)).toLowerCase();
+    if (
+      flat.includes("duplicate") ||
+      flat.includes("uq_vendor_subject_relation_target")
+    ) {
+      return true;
+    }
+  } catch {
+    /* non-JSON body */
+  }
+  return isMaskedDuplicateOnFolderParent(status, body, assignments);
 }
 
 export async function assignRelations(
@@ -150,7 +197,11 @@ export async function assignRelations(
   });
   if (!res.ok) {
     const text = await res.text();
-    if (isBenignAssignError(res.status, text)) {
+    if (isBenignAssignError(res.status, text, assignments)) {
+      const traceId = getFronteggTraceId(res);
+      console.info(
+        `Assign relations: already present (idempotent)${traceId ? ` frontegg-trace-id=${traceId}` : ""}`,
+      );
       cacheRelations(assignments);
       return;
     }
@@ -159,78 +210,139 @@ export async function assignRelations(
   cacheRelations(assignments);
 }
 
-export async function unassignRelations(
-  assignments: RelationAssignment[],
-): Promise<void> {
-  const res = await entitlementsFetch("/resources/relations/v1/unassign", {
-    method: "POST",
-    body: JSON.stringify({ assignments }),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throwFronteggApiError(res, text, "Unassign relations failed");
-  }
-  evictRelations(assignments);
-}
-
-/** Unassign when missing tuples are OK (e.g. clearing before re-assign on move). */
-export async function unassignRelationsSafe(
+/** POST /resources/relations/v1/unassign — deletes rows from relation_assignments (204 = success). */
+export async function deleteRelationAssignments(
   assignments: RelationAssignment[],
 ): Promise<void> {
   if (!assignments.length) return;
+
   const res = await entitlementsFetch("/resources/relations/v1/unassign", {
     method: "POST",
     body: JSON.stringify({ assignments }),
   });
-  if (!res.ok) {
-    const text = await res.text();
-    if (!isBenignUnassignError(res.status, text)) {
-      const traceId = getFronteggTraceId(res);
-      console.warn(
-        `Unassign relations warning (${res.status})${traceId ? ` frontegg-trace-id=${traceId}` : ""}: ${text}`,
-      );
-    }
+  const text = await res.text();
+
+  if (res.ok || res.status === 204 || res.status === 201) {
+    evictRelations(assignments);
     return;
   }
-  evictRelations(assignments);
+  if (isBenignUnassignError(res.status, text)) {
+    evictRelations(assignments);
+    return;
+  }
+  throwFronteggApiError(res, text, "Delete relation assignments failed");
 }
 
+function hasFolderParentTo(
+  assignments: RelationAssignment[],
+  folderId: string,
+): boolean {
+  return assignments.some(
+    (a) =>
+      isFolderParentAssignment(a) &&
+      a.subjectKey === folderId,
+  );
+}
+
+/** @deprecated Use deleteRelationAssignments */
+export async function unassignRelations(
+  assignments: RelationAssignment[],
+): Promise<void> {
+  return deleteRelationAssignments(assignments);
+}
+
+export async function listFolderParentAssignmentsForDocument(
+  documentId: string,
+): Promise<RelationAssignment[]> {
+  const matches: RelationAssignment[] = [];
+  let offset = 0;
+  const limit = 100;
+
+  for (let page = 0; page < 20; page++) {
+    const res = await entitlementsFetch(
+      `/resources/relations/v1/assignments?limit=${limit}&offset=${offset}`,
+    );
+    if (!res.ok) {
+      const text = await res.text();
+      throwFronteggApiError(res, text, "List relation assignments failed");
+    }
+    const data = (await res.json()) as {
+      items?: RelationAssignment[];
+      hasNext?: boolean;
+    };
+    for (const a of data.items ?? []) {
+      if (
+        a.targetEntityTypeKey === EntityTypeKey.DOCUMENT &&
+        a.targetKey === documentId &&
+        a.relationKey === RelationKey.PARENT &&
+        a.subjectEntityTypeKey === EntityTypeKey.FOLDER
+      ) {
+        matches.push(a);
+      }
+    }
+    if (!data.hasNext) break;
+    offset += limit;
+  }
+
+  return matches;
+}
+
+/** Fallback tuple when list misses a stale parent (do not include the target folder). */
 function folderParentClearList(
   documentId: string,
   knownOldFolderId: string | null,
-  newFolderId: string | null,
 ): RelationAssignment[] {
-  const toClear = new Map<string, RelationAssignment>();
-  if (knownOldFolderId) {
-    toClear.set(
-      `${knownOldFolderId}:${documentId}`,
-      folderDocumentAssignment(knownOldFolderId, documentId),
-    );
-  }
-  if (newFolderId) {
-    toClear.set(
-      `${newFolderId}:${documentId}`,
-      folderDocumentAssignment(newFolderId, documentId),
-    );
-  }
-  return [...toClear.values()];
+  if (!knownOldFolderId) return [];
+  return [folderDocumentAssignment(knownOldFolderId, documentId)];
 }
 
-/** Unassign old/target folder parents, then assign the new folder (no retry). */
+/** Delete stale folder→document parents, then assign the new folder if needed. */
 export async function syncDocumentFolderParent(
   documentId: string,
   newFolderId: string | null,
   knownOldFolderId: string | null,
 ): Promise<void> {
-  const toClear = folderParentClearList(
-    documentId,
-    knownOldFolderId,
-    newFolderId,
-  );
-  if (toClear.length) {
-    await unassignRelationsSafe(toClear);
+  const existing = await listFolderParentAssignmentsForDocument(documentId);
+
+  const toDelete = new Map<string, RelationAssignment>();
+  for (const a of folderParentClearList(documentId, knownOldFolderId)) {
+    toDelete.set(assignmentKey(a), a);
   }
+  for (const a of existing) {
+    if (newFolderId && a.subjectKey === newFolderId) continue;
+    toDelete.set(assignmentKey(a), a);
+  }
+
+  if (toDelete.size) {
+    const assignments = [...toDelete.values()];
+    console.log(
+      `Unassigning ${assignments.length} folder→document parent relation(s) for ${documentId}`,
+      assignments.map((a) => a.subjectKey).join(", "),
+    );
+    await deleteRelationAssignments(assignments);
+
+    const remaining = await listFolderParentAssignmentsForDocument(documentId);
+    const failed = assignments.filter((a) =>
+      remaining.some((r) => assignmentKey(r) === assignmentKey(a)),
+    );
+    if (failed.length) {
+      console.warn(
+        `Frontegg unassign did not remove ${failed.length} relation(s) for ${documentId} (assign may be skipped or idempotent):`,
+        failed.map((a) => a.subjectKey).join(", "),
+      );
+    }
+  }
+
   if (!newFolderId) return;
+
+  const afterClear = await listFolderParentAssignmentsForDocument(documentId);
+  if (hasFolderParentTo(afterClear, newFolderId)) {
+    console.info(
+      `Folder parent ${newFolderId}→${documentId} already exists in Frontegg; skipping assign`,
+    );
+    cacheRelations([folderDocumentAssignment(newFolderId, documentId)]);
+    return;
+  }
 
   await assignRelations([
     folderDocumentAssignment(newFolderId, documentId),
