@@ -169,7 +169,10 @@ export function FolderBranch({
               setDragOver(false);
               if (!canWrite) return;
               const docId = getDraggedDocId(e.dataTransfer);
-              if (docId) handleMoveDocument(docId, folder.id);
+              if (!docId) return;
+              const doc = documents.find((d) => d.id === docId);
+              if (doc?.folderId === folder.id) return;
+              handleMoveDocument(docId, folder.id);
             }}
           >
             <span className="folder-icon" aria-hidden>

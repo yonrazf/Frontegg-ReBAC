@@ -2,10 +2,11 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import "./index.css";
 import { FronteggProvider } from "@frontegg/react";
+import { fronteggAppId, fronteggBaseUrl } from "./fronteggConfig";
 
 const contextOptions = {
-  baseUrl: "https://eu-dev.yonraz.sabich.dev",
-  appId: "618f4858-8f13-4845-ab07-25b8ed077e22",
+  baseUrl: fronteggBaseUrl,
+  appId: fronteggAppId,
 };
 
 const authOptions = {

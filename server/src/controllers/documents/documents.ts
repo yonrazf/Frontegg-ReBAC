@@ -14,8 +14,9 @@ import {
 } from "../../entitlements";
 import {
   assignRelations,
+  assignRelationsWithRetry,
   folderDocumentAssignment,
-  unassignRelations,
+  syncDocumentFolderParent,
   userWriterAssignment,
   userReaderAssignment,
 } from "../../frontegg-api";
@@ -101,7 +102,7 @@ router.post("/documents", requireAuth, async (req, res) => {
     if (folderId) {
       relations.push(folderDocumentAssignment(folderId, doc.id));
     }
-    await assignRelations(relations);
+    await assignRelationsWithRetry(relations);
 
     res.status(201).json({
       document: doc,
@@ -158,17 +159,12 @@ router.patch("/documents/:id/folder", requireAuth, async (req, res) => {
       }
     }
 
+    await syncDocumentFolderParent(id, newFolderId, oldFolderId);
+
     const updated = updateDocument(id, { folderId: newFolderId });
     if (!updated) {
       res.status(404).json({ message: "Document not found" });
       return;
-    }
-
-    if (oldFolderId) {
-      await unassignRelations([folderDocumentAssignment(oldFolderId, id)]);
-    }
-    if (newFolderId) {
-      await assignRelations([folderDocumentAssignment(newFolderId, id)]);
     }
 
     res.json({

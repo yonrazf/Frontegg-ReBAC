@@ -76,7 +76,10 @@ export function DocsSidebar({
                 e.preventDefault();
                 setUnfiledDragOver(false);
                 const docId = getDraggedDocId(e.dataTransfer);
-                if (docId) handleMoveDocument(docId, null);
+                if (!docId) return;
+                const doc = documents.find((d) => d.id === docId);
+                if (!doc?.folderId) return;
+                handleMoveDocument(docId, null);
               }}
             >
               <h3 className="sidebar-heading">Unfiled documents</h3>
