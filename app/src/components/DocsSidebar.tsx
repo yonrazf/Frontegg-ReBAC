@@ -1,8 +1,11 @@
+import { useState } from "react";
 import type { Document, Folder } from "../api";
+import { DraggableDocItem, getDraggedDocId } from "./DraggableDocItem";
 import { FolderBranch, type FolderBranchProps } from "./folders/FolderBranch";
 import { buildFolderTree } from "./folders/folderTree";
 
-type DocsSidebarProps = {
+export type DocsSidebarProps = {
+  handleMoveDocument: (documentId: string, folderId: string | null) => void;
   loading: boolean;
   documents: Document[];
   folders: Folder[];
@@ -14,6 +17,7 @@ type DocsSidebarProps = {
 };
 
 export function DocsSidebar({
+  handleMoveDocument,
   loading,
   documents,
   folders,
@@ -24,6 +28,8 @@ export function DocsSidebar({
   folderBranchProps,
 }: DocsSidebarProps) {
   const unfiled = documents.filter((d) => !d.folderId);
+  const [unfiledDragOver, setUnfiledDragOver] = useState(false);
+  const showUnfiledSection = folders.length > 0 || unfiled.length > 0;
 
   return (
     <aside className="docs-sidebar">
@@ -49,25 +55,48 @@ export function DocsSidebar({
             />
           ))}
 
-          {unfiled.length > 0 && (
-            <section className="documents-section">
+          {showUnfiledSection && (
+            <section
+              className={`documents-section ${unfiledDragOver ? "drop-target" : ""}`}
+              onDragEnter={(e) => {
+                e.preventDefault();
+                setUnfiledDragOver(true);
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                setUnfiledDragOver(true);
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                  setUnfiledDragOver(false);
+                }
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                setUnfiledDragOver(false);
+                const docId = getDraggedDocId(e.dataTransfer);
+                if (docId) handleMoveDocument(docId, null);
+              }}
+            >
               <h3 className="sidebar-heading">Unfiled documents</h3>
-              <ul className="doc-list">
-                {unfiled.map((doc) => (
-                  <li key={doc.id}>
-                    <button
-                      type="button"
-                      className={
-                        selectedId === doc.id ? "doc-item active" : "doc-item"
-                      }
-                      onClick={() => openDocument(doc.id)}
-                    >
-                      <span className="doc-title">{doc.title}</span>
-                      <span className="doc-meta">{doc.id}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              {unfiled.length > 0 ? (
+                <ul className="doc-list">
+                  {unfiled.map((doc) => (
+                    <li key={doc.id}>
+                      <DraggableDocItem
+                        doc={doc}
+                        selectedId={selectedId}
+                        openDocument={openDocument}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted unfiled-drop-hint">
+                  Drop documents here to unfile
+                </p>
+              )}
             </section>
           )}
 

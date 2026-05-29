@@ -45,12 +45,15 @@ export function createDocument(
 
 export function updateDocument(
   id: string,
-  patch: { title?: string; content?: string },
+  patch: { title?: string; content?: string; folderId?: string | null },
 ): DocRecord | undefined {
   const doc = documents.get(id);
   if (!doc) return undefined;
   if (patch.title !== undefined) doc.title = patch.title;
   if (patch.content !== undefined) doc.content = patch.content;
+  if (patch.folderId !== undefined) {
+    doc.folderId = patch.folderId ?? undefined;
+  }
   doc.updatedAt = new Date().toISOString();
   return doc;
 }

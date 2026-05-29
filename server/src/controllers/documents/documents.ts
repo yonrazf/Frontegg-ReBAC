@@ -15,6 +15,7 @@ import {
 import {
   assignRelations,
   folderDocumentAssignment,
+  unassignRelations,
   userWriterAssignment,
   userReaderAssignment,
 } from "../../frontegg-api";
@@ -110,6 +111,74 @@ router.post("/documents", requireAuth, async (req, res) => {
     console.error(err);
     res.status(500).json({
       message: err instanceof Error ? err.message : "Failed to create document",
+    });
+  }
+});
+
+router.patch("/documents/:id/folder", requireAuth, async (req, res) => {
+  try {
+    const userId = req.user!.userId;
+    const { id } = req.params;
+    const doc = getDocument(id);
+    if (!doc) {
+      res.status(404).json({ message: "Document not found" });
+      return;
+    }
+
+    if (!(await canWriteDocument(userId, id))) {
+      res.status(403).json({ message: "You cannot move this document" });
+      return;
+    }
+
+    const rawFolderId = req.body?.folderId;
+    const newFolderId =
+      typeof rawFolderId === "string" && rawFolderId.trim()
+        ? rawFolderId.trim()
+        : null;
+    const oldFolderId = doc.folderId ?? null;
+
+    if (oldFolderId === newFolderId) {
+      res.json({
+        document: doc,
+        permissions: { read_doc: true, write_doc: true },
+      });
+      return;
+    }
+
+    if (newFolderId) {
+      if (!getFolder(newFolderId)) {
+        res.status(404).json({ message: "Folder not found" });
+        return;
+      }
+      if (!(await canWriteFolder(userId, newFolderId))) {
+        res.status(403).json({
+          message: "You need write access on the folder to add a document",
+        });
+        return;
+      }
+    }
+
+    const updated = updateDocument(id, { folderId: newFolderId });
+    if (!updated) {
+      res.status(404).json({ message: "Document not found" });
+      return;
+    }
+
+    if (oldFolderId) {
+      await unassignRelations([folderDocumentAssignment(oldFolderId, id)]);
+    }
+    if (newFolderId) {
+      await assignRelations([folderDocumentAssignment(newFolderId, id)]);
+    }
+
+    res.json({
+      document: updated,
+      permissions: { read_doc: true, write_doc: true },
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({
+      message: err instanceof Error ? err.message : "Failed to move document",
     });
   }
 });

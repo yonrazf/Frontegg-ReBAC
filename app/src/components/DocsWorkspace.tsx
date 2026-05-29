@@ -10,6 +10,7 @@ import {
   saveDocument,
   shareDocument,
   shareFolder,
+  moveDocumentToFolder,
   type Document,
   type DocumentPermissions,
   type Folder,
@@ -99,6 +100,38 @@ export function DocsWorkspace({
       cancelled = true;
     };
   }, []);
+
+
+  const handleExpandFolder = useCallback(
+    (folderId: string) => {
+      setExpandedFolderIds((prev) =>
+        expandFolderInSet(folderId, folders, prev),
+      );
+    },
+    [folders],
+  );
+
+  const handleMoveDocument = async (
+    documentId: string,
+    folderId: string | null,
+  ) => {
+    const doc = documents.find((d) => d.id === documentId);
+    if (!doc || (doc.folderId ?? null) === folderId) return;
+  
+    setError(null);
+    try {
+      await moveDocumentToFolder(documentId, folderId);
+      await refreshList();
+      if (folderId) {
+        setExpandedFolderIds((prev) =>
+          expandFolderInSet(folderId, folders, prev),
+        );
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to move document");
+    }
+  };
+
 
   const openDocument = async (id: string) => {
     setError(null);
@@ -233,6 +266,7 @@ export function DocsWorkspace({
 
       <div className="docs-layout">
         <DocsSidebar
+          handleMoveDocument={handleMoveDocument}
           loading={loading}
           documents={documents}
           folders={folders}
@@ -262,6 +296,8 @@ export function DocsWorkspace({
             shareFolderRole,
             setShareFolderRole,
             handleShareFolder,
+            handleMoveDocument,
+            onExpandFolder: handleExpandFolder,
             users: teamUsers,
             isLoadingUsers: !!isLoadingUsers,
           }}

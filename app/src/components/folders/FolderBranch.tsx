@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Document } from "../../api";
+import { DraggableDocItem, getDraggedDocId } from "../DraggableDocItem";
 import {
   HiOutlineFolder,
   HiOutlineFolderOpen,
@@ -38,6 +39,8 @@ export type FolderBranchProps = {
   shareFolderRole: "reader" | "writer";
   setShareFolderRole: (role: "reader" | "writer") => void;
   handleShareFolder: () => void;
+  handleMoveDocument: (documentId: string, folderId: string | null) => void;
+  onExpandFolder: (folderId: string) => void;
   users: TeamUser[];
   isLoadingUsers: boolean;
 };
@@ -66,6 +69,8 @@ export function FolderBranch({
   shareFolderRole,
   setShareFolderRole,
   handleShareFolder,
+  handleMoveDocument,
+  onExpandFolder,
   users,
   isLoadingUsers,
 }: FolderBranchProps) {
@@ -76,6 +81,7 @@ export function FolderBranch({
   const canWrite = folderCanWrite(folder);
   const shareRowRef = useRef<HTMLDivElement>(null);
   const isSharing = shareFolderId === folder.id && canWrite;
+  const [dragOver, setDragOver] = useState(false);
 
   useEffect(() => {
     if (!isSharing) return;
@@ -109,6 +115,8 @@ export function FolderBranch({
     shareFolderRole,
     setShareFolderRole,
     handleShareFolder,
+    handleMoveDocument,
+    onExpandFolder,
     users,
     isLoadingUsers,
   };
@@ -137,8 +145,32 @@ export function FolderBranch({
           </form>
         ) : (
           <div
-            className={`folder-row ${isActive ? "active" : ""}`}
+            className={`folder-row ${isActive ? "active" : ""} ${dragOver ? "drop-target" : ""}`}
             onClick={() => onFolderClick(folder)}
+            onDragEnter={(e) => {
+              if (!canWrite) return;
+              e.preventDefault();
+              setDragOver(true);
+              if (!isExpanded) onExpandFolder(folder.id);
+            }}
+            onDragOver={(e) => {
+              if (!canWrite) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "move";
+              setDragOver(true);
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                setDragOver(false);
+              }
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOver(false);
+              if (!canWrite) return;
+              const docId = getDraggedDocId(e.dataTransfer);
+              if (docId) handleMoveDocument(docId, folder.id);
+            }}
           >
             <span className="folder-icon" aria-hidden>
               {isExpanded ? (
@@ -245,16 +277,11 @@ export function FolderBranch({
           <ul className="doc-list nested">
             {folderDocs.map((doc) => (
               <li key={doc.id}>
-                <button
-                  type="button"
-                  className={
-                    selectedId === doc.id ? "doc-item active" : "doc-item"
-                  }
-                  onClick={() => openDocument(doc.id)}
-                >
-                  <span className="doc-title">{doc.title}</span>
-                  <span className="doc-meta">{doc.id}</span>
-                </button>
+                <DraggableDocItem
+                  doc={doc}
+                  selectedId={selectedId}
+                  openDocument={openDocument}
+                />
               </li>
             ))}
             {!folderDocs.length && !children.length && (

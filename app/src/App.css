@@ -99,6 +99,27 @@
   background: var(--accent-bg, rgba(170, 59, 255, 0.1));
 }
 
+.doc-item[draggable="true"] {
+  cursor: grab;
+}
+
+.doc-item[draggable="true"]:active {
+  cursor: grabbing;
+  opacity: 0.7;
+}
+
+.folder-row.drop-target,
+.documents-section.drop-target {
+  outline: 2px dashed var(--accent, #ff863b);
+  background: rgba(255, 134, 59, 0.08);
+}
+
+.unfiled-drop-hint {
+  margin: 0.25rem 0 0;
+  padding: 0.5rem 0.4rem;
+  min-height: 2rem;
+}
+
 .doc-title {
   font-size: 0.9rem;
   font-weight: 500;

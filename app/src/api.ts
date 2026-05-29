@@ -143,3 +143,13 @@ export async function shareFolder(
     body: JSON.stringify({ userId, role }),
   });
 }
+
+export async function moveDocumentToFolder(
+  id: string,
+  folderId: string | null,
+): Promise<{ document: Document; permissions: DocumentPermissions }> {
+  return apiFetch(`/api/documents/${id}/folder`, {
+    method: "PATCH",
+    body: JSON.stringify({ folderId }),
+  });
+}
