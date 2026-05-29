@@ -117,18 +117,30 @@ export function DocsWorkspace({
   ) => {
     const doc = documents.find((d) => d.id === documentId);
     if (!doc || (doc.folderId ?? null) === folderId) return;
-  
+
     setError(null);
+    setDocuments((prev) =>
+      prev.map((d) =>
+        d.id === documentId
+          ? {
+              ...d,
+              folderId: folderId ?? undefined,
+              updatedAt: new Date().toISOString(),
+            }
+          : d,
+      ),
+    );
+    if (folderId) {
+      setExpandedFolderIds((prev) =>
+        expandFolderInSet(folderId, folders, prev),
+      );
+    }
     try {
       await moveDocumentToFolder(documentId, folderId);
       await refreshList();
-      if (folderId) {
-        setExpandedFolderIds((prev) =>
-          expandFolderInSet(folderId, folders, prev),
-        );
-      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to move document");
+      await refreshList();
     }
   };
 

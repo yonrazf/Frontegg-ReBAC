@@ -1,5 +1,4 @@
 import { config } from "./config";
-import { listAllFolders } from "./folders";
 import { cacheRelations, evictRelations } from "./relation-cache";
 import { EntityTypeKey, RelationKey } from "./types";
 
@@ -12,6 +11,73 @@ type RelationAssignment = {
 };
 
 let cachedVendorToken: { token: string; expiresAt: number } | null = null;
+
+export class FronteggApiError extends Error {
+  readonly status: number;
+  readonly body: string;
+  readonly fronteggTraceId?: string;
+
+  constructor(
+    message: string,
+    status: number,
+    body: string,
+    fronteggTraceId?: string,
+  ) {
+    super(message);
+    this.name = "FronteggApiError";
+    this.status = status;
+    this.body = body;
+    this.fronteggTraceId = fronteggTraceId;
+  }
+}
+
+export function getFronteggTraceId(res: Response): string | undefined {
+  return (
+    res.headers.get("frontegg-trace-id") ??
+    res.headers.get("x-frontegg-trace-id") ??
+    undefined
+  );
+}
+
+/** JSON body for Express error responses (includes fronteggTraceId when present). */
+export function fronteggErrorResponse(
+  err: unknown,
+  fallbackMessage: string,
+): { status: number; body: { message: string; fronteggTraceId?: string } } {
+  if (err instanceof FronteggApiError) {
+    const status =
+      err.status >= 400 && err.status < 600 ? err.status : 502;
+    return {
+      status,
+      body: {
+        message: err.message,
+        ...(err.fronteggTraceId
+          ? { fronteggTraceId: err.fronteggTraceId }
+          : {}),
+      },
+    };
+  }
+  return {
+    status: 500,
+    body: {
+      message: err instanceof Error ? err.message : fallbackMessage,
+    },
+  };
+}
+
+function throwFronteggApiError(
+  res: Response,
+  body: string,
+  label: string,
+): never {
+  const fronteggTraceId = getFronteggTraceId(res);
+  throw new FronteggApiError(
+    `${label} (${res.status}): ${body}`,
+    res.status,
+    body,
+    fronteggTraceId,
+  );
+}
 
 export async function getVendorToken(): Promise<string> {
   if (cachedVendorToken && cachedVendorToken.expiresAt > Date.now() + 60_000) {
@@ -29,7 +95,7 @@ export async function getVendorToken(): Promise<string> {
 
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`Frontegg vendor token failed (${res.status}): ${text}`);
+    throwFronteggApiError(res, text, "Frontegg vendor token failed");
   }
 
   const data = (await res.json()) as { token: string; expiresIn?: number };
@@ -75,16 +141,6 @@ function isBenignAssignError(status: number, body: string): boolean {
   );
 }
 
-function sameAssignment(a: RelationAssignment, b: RelationAssignment): boolean {
-  return (
-    a.subjectEntityTypeKey === b.subjectEntityTypeKey &&
-    a.subjectKey === b.subjectKey &&
-    a.relationKey === b.relationKey &&
-    a.targetEntityTypeKey === b.targetEntityTypeKey &&
-    a.targetKey === b.targetKey
-  );
-}
-
 export async function assignRelations(
   assignments: RelationAssignment[],
 ): Promise<void> {
@@ -98,29 +154,9 @@ export async function assignRelations(
       cacheRelations(assignments);
       return;
     }
-    throw new Error(`Assign relations failed (${res.status}): ${text}`);
+    throwFronteggApiError(res, text, "Assign relations failed");
   }
   cacheRelations(assignments);
-}
-
-export async function assignRelationsWithRetry(
-  assignments: RelationAssignment[],
-  maxAttempts = 3,
-): Promise<void> {
-  let lastError: Error | undefined;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      await assignRelations(assignments);
-      return;
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
-      const retryable =
-        lastError.message.includes("ER-00001") ||
-        lastError.message.includes("(500)");
-      if (!retryable || attempt === maxAttempts) throw lastError;
-      await new Promise((r) => setTimeout(r, 500 * attempt));
-    }
-  }
 }
 
 export async function unassignRelations(
@@ -132,7 +168,7 @@ export async function unassignRelations(
   });
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`Unassign relations failed (${res.status}): ${text}`);
+    throwFronteggApiError(res, text, "Unassign relations failed");
   }
   evictRelations(assignments);
 }
@@ -149,73 +185,22 @@ export async function unassignRelationsSafe(
   if (!res.ok) {
     const text = await res.text();
     if (!isBenignUnassignError(res.status, text)) {
-      console.warn(`Unassign relations warning (${res.status}): ${text}`);
+      const traceId = getFronteggTraceId(res);
+      console.warn(
+        `Unassign relations warning (${res.status})${traceId ? ` frontegg-trace-id=${traceId}` : ""}: ${text}`,
+      );
     }
     return;
   }
   evictRelations(assignments);
 }
 
-export async function listFolderParentAssignmentsForDocument(
+function folderParentClearList(
   documentId: string,
-): Promise<RelationAssignment[]> {
-  const matches: RelationAssignment[] = [];
-  let offset = 0;
-  const limit = 100;
-
-  for (let page = 0; page < 20; page++) {
-    const res = await entitlementsFetch(
-      `/resources/relations/v1/assignments?limit=${limit}&offset=${offset}`,
-    );
-    if (!res.ok) {
-      const text = await res.text();
-      console.warn(`List assignments failed (${res.status}): ${text}`);
-      break;
-    }
-    const data = (await res.json()) as {
-      items?: RelationAssignment[];
-      hasNext?: boolean;
-    };
-    for (const a of data.items ?? []) {
-      if (
-        a.targetEntityTypeKey === EntityTypeKey.DOCUMENT &&
-        a.targetKey === documentId &&
-        a.relationKey === RelationKey.PARENT &&
-        a.subjectEntityTypeKey === EntityTypeKey.FOLDER
-      ) {
-        matches.push(a);
-      }
-    }
-    if (!data.hasNext) break;
-    offset += limit;
-  }
-
-  return matches;
-}
-
-function folderParentKeys(assignments: RelationAssignment[]): Set<string> {
-  return new Set(
-    assignments.map((a) => `${a.subjectKey}:${a.targetKey}`),
-  );
-}
-
-/** Clear folder→document parent links, then assign the new folder if any. */
-export async function syncDocumentFolderParent(
-  documentId: string,
-  newFolderId: string | null,
   knownOldFolderId: string | null,
-): Promise<void> {
+  newFolderId: string | null,
+): RelationAssignment[] {
   const toClear = new Map<string, RelationAssignment>();
-
-  for (const a of await listFolderParentAssignmentsForDocument(documentId)) {
-    toClear.set(`${a.subjectKey}:${a.targetKey}`, a);
-  }
-  for (const folder of listAllFolders()) {
-    toClear.set(
-      `${folder.id}:${documentId}`,
-      folderDocumentAssignment(folder.id, documentId),
-    );
-  }
   if (knownOldFolderId) {
     toClear.set(
       `${knownOldFolderId}:${documentId}`,
@@ -228,29 +213,28 @@ export async function syncDocumentFolderParent(
       folderDocumentAssignment(newFolderId, documentId),
     );
   }
+  return [...toClear.values()];
+}
 
-  if (toClear.size) {
-    await unassignRelationsSafe([...toClear.values()]);
+/** Unassign old/target folder parents, then assign the new folder (no retry). */
+export async function syncDocumentFolderParent(
+  documentId: string,
+  newFolderId: string | null,
+  knownOldFolderId: string | null,
+): Promise<void> {
+  const toClear = folderParentClearList(
+    documentId,
+    knownOldFolderId,
+    newFolderId,
+  );
+  if (toClear.length) {
+    await unassignRelationsSafe(toClear);
   }
   if (!newFolderId) return;
 
-  const desired = folderDocumentAssignment(newFolderId, documentId);
-  try {
-    await assignRelationsWithRetry([desired]);
-    return;
-  } catch (err) {
-    const existing = await listFolderParentAssignmentsForDocument(documentId);
-    const keys = folderParentKeys(existing);
-    if (keys.size === 1 && keys.has(`${newFolderId}:${documentId}`)) {
-      cacheRelations([desired]);
-      return;
-    }
-    if (existing.some((a) => sameAssignment(a, desired))) {
-      cacheRelations([desired]);
-      return;
-    }
-    throw err;
-  }
+  await assignRelations([
+    folderDocumentAssignment(newFolderId, documentId),
+  ]);
 }
 
 export function userWriterAssignment(

@@ -1,8 +1,25 @@
 import { Router } from "express";
-import { entitlementsFetch } from "../../frontegg-api";
+import {
+  entitlementsFetch,
+  FronteggApiError,
+  fronteggErrorResponse,
+  getFronteggTraceId,
+} from "../../frontegg-api";
 import { EntityTypeKey, RelationKey, ActionKey } from "../../types";
 
 const router = Router();
+
+function setupStepError(err: unknown): {
+  error: string;
+  fronteggTraceId?: string;
+} {
+  return {
+    error: err instanceof Error ? err.message : String(err),
+    ...(err instanceof FronteggApiError && err.fronteggTraceId
+      ? { fronteggTraceId: err.fronteggTraceId }
+      : {}),
+  };
+}
 
 async function checkedEntitlementsFetch(
   path: string,
@@ -11,8 +28,13 @@ async function checkedEntitlementsFetch(
   const res = await entitlementsFetch(path, init);
   const body = await res.json().catch(() => res.text());
   if (!res.ok) {
-    throw new Error(
-      `${init?.method ?? "GET"} ${path} failed (${res.status}): ${JSON.stringify(body)}`,
+    const bodyStr =
+      typeof body === "string" ? body : JSON.stringify(body);
+    throw new FronteggApiError(
+      `${init?.method ?? "GET"} ${path} failed (${res.status}): ${bodyStr}`,
+      res.status,
+      bodyStr,
+      getFronteggTraceId(res),
     );
   }
   return body;
@@ -147,7 +169,7 @@ router.post("/setup/entities", async (_req, res) => {
         results.push({
           step: `entity-type:${entityType.key}`,
           status: "error",
-          error: err instanceof Error ? err.message : String(err),
+          ...setupStepError(err),
         });
       }
     }
@@ -168,7 +190,7 @@ router.post("/setup/entities", async (_req, res) => {
         results.push({
           step: `relation:${entityType}/${label}`,
           status: "error",
-          error: err instanceof Error ? err.message : String(err),
+          ...setupStepError(err),
         });
       }
     }
@@ -198,7 +220,7 @@ router.post("/setup/entities", async (_req, res) => {
         results.push({
           step: `action:${entityType}/${label}`,
           status: "error",
-          error: err instanceof Error ? err.message : String(err),
+          ...setupStepError(err),
         });
       }
     }
@@ -228,7 +250,7 @@ router.post("/setup/entities", async (_req, res) => {
           results.push({
             step: `action-patch:${entityType}/${action.key}`,
             status: "error",
-            error: err instanceof Error ? err.message : String(err),
+            ...setupStepError(err),
           });
         }
       }
@@ -238,10 +260,8 @@ router.post("/setup/entities", async (_req, res) => {
     res.status(hasErrors ? 207 : 201).json({ results });
   } catch (err) {
     console.error("Setup failed:", err);
-    res.status(500).json({
-      message: err instanceof Error ? err.message : "Setup failed",
-      results,
-    });
+    const { status, body } = fronteggErrorResponse(err, "Setup failed");
+    res.status(status).json({ ...body, results });
   }
 });
 

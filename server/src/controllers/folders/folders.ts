@@ -18,6 +18,7 @@ import {
   folderParentAssignment,
   folderReaderAssignment,
   folderWriterAssignment,
+  fronteggErrorResponse,
 } from "../../frontegg-api";
 
 const router = Router();
@@ -44,7 +45,8 @@ router.get("/folders", requireAuth, async (req, res) => {
     res.json({ folders: withPermissions });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: "Failed to list folders" });
+    const { status, body } = fronteggErrorResponse(err, "Failed to list folders");
+    res.status(status).json(body);
   }
 });
 
@@ -69,7 +71,8 @@ router.get("/folders/:id", requireAuth, async (req, res) => {
     res.json({ folder, documents, permissions });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: "Failed to load folder" });
+    const { status, body } = fronteggErrorResponse(err, "Failed to load folder");
+    res.status(status).json(body);
   }
 });
 
@@ -116,9 +119,11 @@ router.post("/folders", requireAuth, async (req, res) => {
     });
   } catch (err) {
     console.error(err);
-    res.status(500).json({
-      message: err instanceof Error ? err.message : "Failed to create folder",
-    });
+    const { status, body } = fronteggErrorResponse(
+      err,
+      "Failed to create folder",
+    );
+    res.status(status).json(body);
   }
 });
 
@@ -145,9 +150,11 @@ router.put("/folders/:id", requireAuth, async (req, res) => {
     res.json({ folder, permissions });
   } catch (err) {
     console.error(err);
-    res.status(500).json({
-      message: err instanceof Error ? err.message : "Failed to update folder",
-    });
+    const { status, body } = fronteggErrorResponse(
+      err,
+      "Failed to update folder",
+    );
+    res.status(status).json(body);
   }
 });
 
@@ -182,9 +189,11 @@ router.post("/folders/:id/share", requireAuth, async (req, res) => {
     res.status(201).json({ ok: true, assignment });
   } catch (err) {
     console.error(err);
-    res.status(500).json({
-      message: err instanceof Error ? err.message : "Failed to share folder",
-    });
+    const { status, body } = fronteggErrorResponse(
+      err,
+      "Failed to share folder",
+    );
+    res.status(status).json(body);
   }
 });
 

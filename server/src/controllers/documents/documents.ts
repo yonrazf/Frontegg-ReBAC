@@ -14,8 +14,8 @@ import {
 } from "../../entitlements";
 import {
   assignRelations,
-  assignRelationsWithRetry,
   folderDocumentAssignment,
+  fronteggErrorResponse,
   syncDocumentFolderParent,
   userWriterAssignment,
   userReaderAssignment,
@@ -33,9 +33,11 @@ router.get("/documents", requireAuth, async (req, res) => {
     res.json({ documents: docs });
   } catch (err) {
     console.error(err);
-    res.status(500).json({
-      message: err instanceof Error ? err.message : "Failed to list documents",
-    });
+    const { status, body } = fronteggErrorResponse(
+      err,
+      "Failed to list documents",
+    );
+    res.status(status).json(body);
   }
 });
 
@@ -65,9 +67,11 @@ router.get("/documents/:id", requireAuth, async (req, res) => {
     });
   } catch (err) {
     console.error(err);
-    res.status(500).json({
-      message: err instanceof Error ? err.message : "Failed to load document",
-    });
+    const { status, body } = fronteggErrorResponse(
+      err,
+      "Failed to load document",
+    );
+    res.status(status).json(body);
   }
 });
 
@@ -102,7 +106,7 @@ router.post("/documents", requireAuth, async (req, res) => {
     if (folderId) {
       relations.push(folderDocumentAssignment(folderId, doc.id));
     }
-    await assignRelationsWithRetry(relations);
+    await assignRelations(relations);
 
     res.status(201).json({
       document: doc,
@@ -110,9 +114,11 @@ router.post("/documents", requireAuth, async (req, res) => {
     });
   } catch (err) {
     console.error(err);
-    res.status(500).json({
-      message: err instanceof Error ? err.message : "Failed to create document",
-    });
+    const { status, body } = fronteggErrorResponse(
+      err,
+      "Failed to create document",
+    );
+    res.status(status).json(body);
   }
 });
 
@@ -123,11 +129,6 @@ router.patch("/documents/:id/folder", requireAuth, async (req, res) => {
     const doc = getDocument(id);
     if (!doc) {
       res.status(404).json({ message: "Document not found" });
-      return;
-    }
-
-    if (!(await canWriteDocument(userId, id))) {
-      res.status(403).json({ message: "You cannot move this document" });
       return;
     }
 
@@ -146,17 +147,27 @@ router.patch("/documents/:id/folder", requireAuth, async (req, res) => {
       return;
     }
 
-    if (newFolderId) {
-      if (!getFolder(newFolderId)) {
-        res.status(404).json({ message: "Folder not found" });
-        return;
-      }
-      if (!(await canWriteFolder(userId, newFolderId))) {
-        res.status(403).json({
-          message: "You need write access on the folder to add a document",
-        });
-        return;
-      }
+    if (newFolderId && !getFolder(newFolderId)) {
+      res.status(404).json({ message: "Folder not found" });
+      return;
+    }
+
+    const [canWrite, canWriteTargetFolder] = await Promise.all([
+      canWriteDocument(userId, id),
+      newFolderId
+        ? canWriteFolder(userId, newFolderId)
+        : Promise.resolve(true),
+    ]);
+
+    if (!canWrite) {
+      res.status(403).json({ message: "You cannot move this document" });
+      return;
+    }
+    if (!canWriteTargetFolder) {
+      res.status(403).json({
+        message: "You need write access on the folder to add a document",
+      });
+      return;
     }
 
     await syncDocumentFolderParent(id, newFolderId, oldFolderId);
@@ -173,9 +184,11 @@ router.patch("/documents/:id/folder", requireAuth, async (req, res) => {
     });
   } catch (err) {
     console.error(err);
-    res.status(500).json({
-      message: err instanceof Error ? err.message : "Failed to move document",
-    });
+    const { status, body } = fronteggErrorResponse(
+      err,
+      "Failed to move document",
+    );
+    res.status(status).json(body);
   }
 });
 
@@ -206,9 +219,11 @@ router.put("/documents/:id", requireAuth, async (req, res) => {
     });
   } catch (err) {
     console.error(err);
-    res.status(500).json({
-      message: err instanceof Error ? err.message : "Failed to update document",
-    });
+    const { status, body } = fronteggErrorResponse(
+      err,
+      "Failed to update document",
+    );
+    res.status(status).json(body);
   }
 });
 
@@ -244,9 +259,11 @@ router.post("/documents/:id/share", requireAuth, async (req, res) => {
     res.status(201).json({ ok: true, assignment });
   } catch (err) {
     console.error(err);
-    res.status(500).json({
-      message: err instanceof Error ? err.message : "Failed to share document",
-    });
+    const { status, body } = fronteggErrorResponse(
+      err,
+      "Failed to share document",
+    );
+    res.status(status).json(body);
   }
 });
 

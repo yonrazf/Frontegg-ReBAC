@@ -19,9 +19,13 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    const payload = data as { message?: string; fronteggTraceId?: string };
+    const base =
+      payload.message ?? `Request failed (${res.status})`;
     throw new Error(
-      (data as { message?: string }).message ??
-        `Request failed (${res.status})`,
+      payload.fronteggTraceId
+        ? `${base} (frontegg-trace-id: ${payload.fronteggTraceId})`
+        : base,
     );
   }
   return data as T;
